@@ -1,0 +1,3 @@
+id,customer_name,phone,reservation_date,reservation_time,guests,table_number,status
+1,Ayesha,03001234567,2026-12-24,7 PM,3,,Confirmed
+2,Ayesha,03001234567,2026-12-29,7 PM,3,,Confirmed
