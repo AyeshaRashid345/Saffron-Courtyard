@@ -1,0 +1,2 @@
+id,customer_name,phone,items,total_amount,delivery_address,status,created_at
+1,Ayesha,03001234567,2 Chicken Biryani,1200.0,"Clifton, Karachi",Pending,2026-12-27T17:17:12.309974
