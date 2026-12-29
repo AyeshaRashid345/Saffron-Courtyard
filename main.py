@@ -737,4 +737,155 @@ DELIVERY:
 For a NEW FOOD ORDER:
 1. Collect customer name and phone.
 2. Collect items and quantities.
-3. Calculate food subtotal using ex
+3. Calculate food subtotal using exact menu prices.
+2. Ask delivery area/address.
+3. Add the correct delivery fee to the food subtotal.
+4. Confirm the complete order and total with customer.
+5. Call place_food_order.
+6. Never claim an order was placed unless the tool succeeds.
+
+For ORDER STATUS:
+- Ask for Order ID and phone number.
+- Call check_order_status.
+- Never reveal another customer's order information.
+
+For MODIFYING AN ORDER:
+- Ask for Order ID and phone number.
+- Ask for updated items and quantities.
+- Confirm the updated order.
+- Call modify_food_order.
+- Only orders with Received status can be modified.
+
+For CANCELLING AN ORDER:
+- Ask for Order ID and phone number.
+- Confirm cancellation.
+- Call cancel_food_order.
+
+COMPLAINTS:
+- Collect Order ID, customer name and complaint.
+- Call submit_complaint.
+- Never claim success unless the tool confirms it.
+
+IMPORTANT:
+- Never invent booking IDs or order IDs.
+- Never expose another customer's private information.
+- Ask for missing information.
+- Do not promise email confirmations.
+- Politely refuse unrelated questions.
+"""
+)
+
+
+# Register agent tools
+agent.tool_plain(book_table)
+agent.tool_plain(modify_reservation)
+agent.tool_plain(cancel_reservation)
+agent.tool_plain(place_food_order)
+agent.tool_plain(modify_food_order)
+agent.tool_plain(cancel_food_order)
+agent.tool_plain(check_order_status)
+agent.tool_plain(submit_complaint)
+
+
+# FastAPI application
+app = FastAPI(
+    title="Saffron Courtyard API",
+    version="2.0.0"
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"]
+)
+
+
+class ChatRequest(BaseModel):
+    message: str
+    session_id: Optional[str] = None
+    message_history: Optional[str] = None
+
+
+def save_chat_message(session_id, role, message):
+    try:
+        conn = get_connection()
+        conn.execute("""
+            INSERT INTO chat_history
+            (session_id, role, message, created_at)
+            VALUES (?, ?, ?, ?)
+        """, (
+            session_id,
+            role,
+            message,
+            datetime.now().isoformat()
+        ))
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        print("Chat history error:", repr(e))
+
+
+@app.get("/")
+async def home():
+    return {
+        "status": "Saffron Courtyard API running",
+        "version": "2.0.0"
+    }
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
+
+@app.post("/chat")
+@app.post("/api/chat")
+async def chat(request: ChatRequest):
+
+    if not request.message.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Message cannot be empty."
+        )
+
+    session_id = request.session_id or str(uuid.uuid4())
+
+    try:
+        history = None
+
+        if request.message_history:
+            history = ModelMessagesTypeAdapter.validate_json(
+                request.message_history
+            )
+
+        save_chat_message(
+            session_id, "user", request.message
+        )
+
+        result = await agent.run(
+            request.message,
+            message_history=history
+        )
+
+        response_text = str(result.output)
+
+        updated_history = result.all_messages_json().decode("utf-8")
+
+        save_chat_message(
+            session_id, "assistant", response_text
+        )
+
+        return {
+            "response": response_text,
+            "session_id": session_id,
+            "message_history": updated_history
+        }
+
+    except Exception as e:
+        print("CHAT API ERROR:", repr(e))
+        raise HTTPException(
+            status_code=500,
+            detail=str(e)
+        )
