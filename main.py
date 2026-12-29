@@ -418,7 +418,7 @@ async def chat(request: ChatRequest):
     updated_history = result.all_messages_json().decode("utf-8")
 
     return {
-        "response": result.output,
+        "response": result.output.replace("₹", "Rs. "),
         "session_id": session_id,
         "message_history": updated_history
     }
