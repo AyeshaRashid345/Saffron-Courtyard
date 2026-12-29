@@ -163,6 +163,162 @@ def book_table(
         return "Invalid date or time format."
 
 
+# MODIFY RESERVATION TOOL
+def modify_reservation(
+    customer_name: str,
+    phone: str,
+    reservation_date: str,
+    guests: int,
+    new_reservation_time: str
+):
+    try:
+        datetime.strptime(reservation_date, "%Y-%m-%d")
+        new_time = datetime.strptime(
+            new_reservation_time, "%H:%M"
+        ).time()
+
+        if not customer_name.strip() or not phone.strip():
+            return "Error: Name and phone are required."
+
+        if guests < 1 or guests > 10:
+            return "Error: Guest limit is 1 to 10."
+
+        weekday = datetime.strptime(
+            reservation_date, "%Y-%m-%d"
+        ).strftime("%A")
+
+        opening = "14:00" if weekday == "Friday" else "12:00"
+
+        if not (
+            datetime.strptime(opening, "%H:%M").time()
+            <= new_time
+            <= datetime.strptime("21:30", "%H:%M").time()
+        ):
+            return "Error: New reservation time is outside booking hours."
+
+        conn = get_connection()
+        cur = conn.cursor()
+
+        cur.execute("""
+            SELECT id, table_number
+            FROM reservations
+            WHERE customer_name = ?
+            AND phone = ?
+            AND reservation_date = ?
+            AND guests = ?
+            AND status = 'Confirmed'
+        """, (
+            customer_name.strip(),
+            phone.strip(),
+            reservation_date,
+            guests
+        ))
+
+        bookings = cur.fetchall()
+
+        if len(bookings) == 0:
+            conn.close()
+            return "No matching confirmed reservation was found."
+
+        if len(bookings) > 1:
+            conn.close()
+            return "Multiple reservations found. Please provide the original booking time to identify the correct booking."
+
+        booking_id, table_number = bookings[0]
+
+        requested_minutes = new_time.hour * 60 + new_time.minute
+
+        cur.execute("""
+            SELECT reservation_time
+            FROM reservations
+            WHERE reservation_date = ?
+            AND table_number = ?
+            AND status = 'Confirmed'
+            AND id != ?
+        """, (reservation_date, table_number, booking_id))
+
+        for (existing_time,) in cur.fetchall():
+            old_time = datetime.strptime(
+                existing_time, "%H:%M"
+            ).time()
+
+            old_minutes = old_time.hour * 60 + old_time.minute
+
+            if abs(requested_minutes - old_minutes) < 90:
+                conn.close()
+                return "Sorry, this table is not available at the requested time."
+
+        cur.execute("""
+            UPDATE reservations
+            SET reservation_time = ?
+            WHERE id = ?
+        """, (new_reservation_time, booking_id))
+
+        conn.commit()
+        conn.close()
+
+        return (
+            f"Reservation successfully updated! "
+            f"Booking ID: {booking_id}. "
+            f"New time: {new_reservation_time}. "
+            f"Guests: {guests}."
+        )
+
+    except ValueError:
+        return "Invalid date or time format."
+    except Exception as e:
+        return f"Reservation update failed: {str(e)}"
+
+
+# CANCEL RESERVATION TOOL
+def cancel_reservation(
+    customer_name: str,
+    phone: str,
+    reservation_date: str,
+    reservation_time: str,
+    guests: int
+):
+    try:
+        conn = get_connection()
+        cur = conn.cursor()
+
+        cur.execute("""
+            SELECT id
+            FROM reservations
+            WHERE customer_name = ?
+            AND phone = ?
+            AND reservation_date = ?
+            AND reservation_time = ?
+            AND guests = ?
+            AND status = 'Confirmed'
+        """, (
+            customer_name.strip(),
+            phone.strip(),
+            reservation_date,
+            reservation_time,
+            guests
+        ))
+
+        booking = cur.fetchone()
+
+        if not booking:
+            conn.close()
+            return "No matching confirmed reservation was found."
+
+        cur.execute("""
+            UPDATE reservations
+            SET status = 'Cancelled'
+            WHERE id = ?
+        """, (booking[0],))
+
+        conn.commit()
+        conn.close()
+
+        return f"Reservation {booking[0]} cancelled successfully."
+
+    except Exception as e:
+        return f"Reservation cancellation failed: {str(e)}"
+
 # FOOD ORDER TOOL
 def place_food_order(
     customer_name: str,
